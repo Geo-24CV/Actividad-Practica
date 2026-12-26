@@ -17,92 +17,102 @@ public class PlayerMovement : MonoBehaviour
     [Header("Salto")]
     [SerializeField] private float jumpHeight = 1.5f;
     [SerializeField] private float gravity = -9.81f;
-    [Tooltip("Desactivar SOLO para la comparación del informe")]
-    [SerializeField] private bool requireGround = true;
+
+    [Header("Multi-Idle")]
+    [SerializeField] private int idleCount = 3;
+    [SerializeField] private float idleChangeTime = 4f;
 
     private CharacterController controller;
     private PlayerInputReader input;
-    private float verticalVelocity;
+
+    public StateMachine machine { get; private set; }
+    public PlayerIdleState idleState { get; private set; }
+    public PlayerWalkingState walkingState { get; private set; }
+    public PlayerRunningState runningState { get; private set; }
+    public PlayerJumpState jumpState { get; private set; }
+    public PlayerFallingState fallingState { get; private set; }
+
+    public Animator Animator => animator;
+    public float VerticalVelocity { get; private set; }
+    public bool JumpPressed { get; private set; }
+    public bool IsGrounded => controller.isGrounded;
+    public bool IsMoving => input.Move.sqrMagnitude >= 0.001f;
+    public bool IsSprinting => input.IsSprinting;
+    public float WalkSpeed => walkSpeed;
+    public float SprintSpeed => sprintSpeed;
+    public int IdleCount => idleCount;
+    public float IdleChangeTime => idleChangeTime;
+    // Evita que un parpadeo de isGrounded active la caída
+    public bool StartedFalling => !IsGrounded && VerticalVelocity < -3f;
 
     void Awake()
     {
         controller = GetComponent<CharacterController>();
         input = GetComponent<PlayerInputReader>();
+
+        machine = new StateMachine();
+        idleState = new PlayerIdleState(this);
+        walkingState = new PlayerWalkingState(this);
+        runningState = new PlayerRunningState(this);
+        jumpState = new PlayerJumpState(this);
+        fallingState = new PlayerFallingState(this);
+    }
+
+    void Start()
+    {
+        machine.ChangeState(idleState);
     }
 
     void Update()
     {
-        Vector3 direction = GetMoveDirection();
-        RotateCharacter(direction);
-        Jump();
-        MoveCharacter(direction);
-        UpdateAnimator();
+        // Se consume siempre: una pulsación en el aire se descarta
+        JumpPressed = input.ConsumeJump();
+        machine.Tick();
     }
 
-    private Vector3 GetMoveDirection()
+    public void Move(float speed)
     {
         Vector3 forward = cameraTransform.forward;
         Vector3 right = cameraTransform.right;
-
         forward.y = 0f;
         right.y = 0f;
         forward.Normalize();
         right.Normalize();
 
         Vector3 direction = forward * input.Move.y + right * input.Move.x;
-        return Vector3.ClampMagnitude(direction, 1f);
-    }
+        direction = Vector3.ClampMagnitude(direction, 1f);
 
-    private void RotateCharacter(Vector3 direction)
-    {
-        if (direction.sqrMagnitude < 0.001f) return;
+        if (direction.sqrMagnitude >= 0.001f)
+        {
+            Quaternion target = Quaternion.LookRotation(direction);
+            transform.rotation = Quaternion.Slerp(
+                transform.rotation,
+                target,
+                1 - Mathf.Exp(-rotationSpeed * Time.deltaTime));
+        }
 
-        Quaternion target = Quaternion.LookRotation(direction);
-        transform.rotation = Quaternion.Slerp(
-            transform.rotation,
-            target,
-            1 - Mathf.Exp(-rotationSpeed * Time.deltaTime));
-    }
+        if (IsGrounded && VerticalVelocity < 0f)
+            VerticalVelocity = -2f;
 
-    private void Jump()
-    {
-        // Se consume siempre: una pulsación en el aire se descarta, no se guarda
-        if (!input.ConsumeJump()) return;
-        if (requireGround && !controller.isGrounded) return;
+        VerticalVelocity += gravity * Time.deltaTime;
 
-        // v = raíz(2 * altura * |g|)
-        verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
-        animator.SetTrigger("Jump");
-    }
-
-    private float Sprint()
-    {
-        return input.IsSprinting ? sprintSpeed : walkSpeed;
-    }
-
-    private void MoveCharacter(Vector3 direction)
-    {
-        // Pequeña fuerza hacia abajo para que isGrounded sea estable
-        if (controller.isGrounded && verticalVelocity < 0f)
-            verticalVelocity = -2f;
-
-        verticalVelocity += gravity * Time.deltaTime;
-
-        Vector3 velocity = direction * Sprint();
-        velocity.y = verticalVelocity;
+        Vector3 velocity = direction * speed;
+        velocity.y = VerticalVelocity;
         CollisionFlags flags = controller.Move(velocity * Time.deltaTime);
 
-        // Si golpea un techo, empieza a caer
-        if ((flags & CollisionFlags.Above) != 0 && verticalVelocity > 0f)
-            verticalVelocity = 0f;
+        if ((flags & CollisionFlags.Above) != 0 && VerticalVelocity > 0f)
+            VerticalVelocity = 0f;
     }
 
-    private void UpdateAnimator()
+    public void ApplyJumpVelocity()
     {
-        bool isMoving = input.Move.sqrMagnitude >= 0.001f;
+        VerticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+    }
 
-        animator.SetBool("isWalking", isMoving);
-        animator.SetBool("isRunning", isMoving && input.IsSprinting);
-        animator.SetBool("isGrounded", controller.isGrounded);
+    // Decide a qué estado de suelo volver
+    public IState GroundState()
+    {
+        if (!IsMoving) return idleState;
+        return IsSprinting ? runningState : walkingState;
     }
 }

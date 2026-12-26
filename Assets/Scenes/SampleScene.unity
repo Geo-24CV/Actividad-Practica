@@ -509,7 +509,8 @@ MonoBehaviour:
   rotationSpeed: 10
   jumpHeight: 1.5
   gravity: -9.81
-  requireGround: 1
+  idleCount: 3
+  idleChangeTime: 4
 --- !u!114 &284487879
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1104,7 +1105,7 @@ PrefabInstance:
       objectReference: {fileID: 9100000, guid: 6ccfc67f452824444ae4593852adc71c, type: 2}
     - target: {fileID: 5866666021909216657, guid: 2a0b8d8891721ae41963edcd8e3d05a1, type: 3}
       propertyPath: m_ApplyRootMotion
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
